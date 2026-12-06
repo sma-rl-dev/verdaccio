@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "app": "verdaccio",
+  "theme": "Harbor Dock internal npm registry: the private package registry of a port-operations platform team (matches the Harbor Dock theme used by apps/tinyauth in this corpus).",
+  "users": {
+    "admin": {
+      "password": "verdaccio123",
+      "role": "Platform team; owns the @harbordock infrastructure packages and the deprecated legacy uploader."
+    },
+    "tester": {
+      "password": "tester12345",
+      "role": "QA engineer; owns the request signer and schedule parser packages."
+    },
+    "maya.johnson": {
+      "password": "maya12345",
+      "role": "Frontend engineer; owns the UI components and API client packages."
+    }
+  },
+  "packages": [
+    {
+      "name": "@harbordock/logger",
+      "publisher": "admin",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "description": "Structured JSON logger for Harbor Dock platform services"
+        },
+        {
+          "version": "1.0.1",
+          "description": "Structured JSON logger with child loggers for Harbor Dock platform services"
+        }
+      ]
+    },
+    {
+      "name": "@harbordock/config-loader",
+      "publisher": "admin",
+      "versions": [
+        {
+          "version": "2.2.0",
+          "description": "YAML config loader with environment interpolation and schema validation"
+        }
+      ]
+    },
+    {
+      "name": "@harbordock/port-telemetry",
+      "publisher": "admin",
+      "versions": [
+        {
+          "version": "1.4.0",
+          "description": "Metrics SDK for berth, crane and gate telemetry at Harbor Dock terminals"
+        },
+        {
+          "version": "1.5.0",
+          "description": "Metrics SDK with counters and histograms for Harbor Dock terminal telemetry"
+        }
+      ]
+    },
+    {
+      "name": "harbor-ui-components",
+      "publisher": "maya.johnson",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "description": "React component kit for the Harbor Dock operations dashboard"
+        },
+        {
+          "version": "1.1.0",
+          "description": "React component kit for the Harbor Dock operations dashboard, with vessel tables"
+        },
+        {
+          "version": "1.2.0",
+          "description": "React component kit for the Harbor Dock operations dashboard, with dark mode"
+        }
+      ]
+    },
+    {
+      "name": "harbor-api-client",
+      "publisher": "maya.johnson",
+      "versions": [
+        {
+          "version": "3.0.0",
+          "description": "Typed REST client for the Harbor Dock terminal API"
+        },
+        {
+          "version": "3.1.0",
+          "description": "Typed REST client for the Harbor Dock terminal API, with automatic retries"
+        }
+      ]
+    },
+    {
+      "name": "harbor-request-signer",
+      "publisher": "tester",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "description": "HMAC-SHA256 request signing for Harbor Dock API authentication"
+        },
+        {
+          "version": "1.1.0",
+          "description": "HMAC-SHA256 request signing with canonical query sorting for Harbor Dock APIs"
+        }
+      ]
+    },
+    {
+      "name": "harbor-schedule-parser",
+      "publisher": "tester",
+      "versions": [
+        {
+          "version": "0.9.0",
+          "description": "Parsers for vessel schedule CSV and SMDG EDI interchange files"
+        }
+      ]
+    },
+    {
+      "name": "harbor-legacy-uploader",
+      "publisher": "admin",
+      "versions": [
+        {
+          "version": "0.3.0",
+          "description": "Legacy FTP/EDI manifest uploader, superseded by harbor-api-client"
+        }
+      ]
+    }
+  ],
+  "deprecations": [
+    {
+      "package": "harbor-legacy-uploader",
+      "version": "0.3.0",
+      "message": "harbor-legacy-uploader is deprecated; use harbor-api-client for manifest uploads."
+    }
+  ],
+  "requirements": {
+    "user-admin": {
+      "status": "present",
+      "evidence": "htpasswd pins admin ({SHA}); npm login PUT /-/user/org.couchdb.user:admin returns 201 with a token; admin is owner/maintainer of @harbordock/logger, @harbordock/config-loader, @harbordock/port-telemetry and harbor-legacy-uploader."
+    },
+    "user-tester": {
+      "status": "present",
+      "evidence": "htpasswd pins tester ({SHA}); npm login returns 201; owner/maintainer of harbor-request-signer and harbor-schedule-parser."
+    },
+    "user-maya-johnson": {
+      "status": "present",
+      "evidence": "htpasswd pins maya.johnson ({SHA}); npm login returns 201; owner/maintainer of harbor-ui-components and harbor-api-client."
+    },
+    "package-ecosystem": {
+      "status": "present",
+      "evidence": "Seed publishes 8 packages / 14 versions (5 unscoped + 3 @harbordock scoped, 1-3 versions each) with descriptions, keywords, authors, dependency edges and READMEs, all visible on the Verdaccio web UI home list and package detail pages."
+    },
+    "deprecated-package": {
+      "status": "present",
+      "evidence": "harbor-legacy-uploader@0.3.0 carries a deprecated warning (npm deprecate), rendered as a deprecation notice on its package page."
+    },
+    "scoped-package": {
+      "status": "present",
+      "evidence": "@harbordock/logger, @harbordock/config-loader and @harbordock/port-telemetry exercise scoped package names in the UI list, detail page and tarball URLs."
+    },
+    "offline-registry": {
+      "status": "present",
+      "evidence": "Config has no uplinks; every package in the UI resolves locally; tarballs are served by the registry itself (GET /<pkg>/-/<pkg>-<version>.tgz returns 200)."
+    }
+  },
+  "credentials": {
+    "admin": "verdaccio123",
+    "tester": "tester12345",
+    "maya.johnson": "maya12345"
+  },
+  "determinism_notes": "Package fixtures are committed under tester-env/seed-packages/; seed-publish.js copies each version to a scratch dir, pins every file mtime to 2026-11-12T00:00:00Z and publishes with real npm from the app image, so tarball bytes (and dist.shasum/integrity) are identical across resets. Verdaccio stamps time.created/modified/<version> with the wall clock at publish (packages/store/src/storage.ts), so publish timestamps are only order-deterministic; verify asserts no timestamps.",
+  "reset": "tester-env reset removes only the tester-env-verdaccio container and the verdaccio-data volume by exact name; deploy re-creates the htpasswd baseline, and seed republishes the identical package set from the committed fixtures (verified across two clean cycles)."
+}

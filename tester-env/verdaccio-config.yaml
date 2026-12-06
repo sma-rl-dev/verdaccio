@@ -1,0 +1,52 @@
+# Verdaccio tester-env runtime config.
+# Based on scripts/e2e-ui-config.yaml from the checked-out tag, changed for a
+# deterministic OFFLINE environment:
+#   - all uplinks removed (no registry.npmjs.org dependency at runtime)
+#   - no package 'proxy' entries (no uplink to proxy to)
+#   - htpasswd auth with a deterministic pre-seeded file
+#   - storage on the named volume (/verdaccio/storage is the volume)
+# flags.createUser / flags.changePassword are kept enabled (same as the
+# upstream e2e-ui baseline) so signup and password-change are available as
+# browser-visible smoke workflows.
+storage: /verdaccio/storage/data
+plugins: /verdaccio/plugins
+
+web:
+  title: Verdaccio
+  enable: true
+  login: true
+  showSettings: true
+
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: 1000
+
+packages:
+  '@*/*':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+
+  '**':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+
+server:
+  keepAliveTimeout: 60
+
+middlewares:
+  audit:
+    enabled: true
+
+userRateLimit:
+  windowMs: 1000
+  max: 10000
+
+# needed by the signup and change-password smoke workflows
+flags:
+  createUser: true
+  changePassword: true
+
+log: { type: stdout, format: pretty, level: http }

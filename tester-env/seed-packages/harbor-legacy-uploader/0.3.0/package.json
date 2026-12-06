@@ -1,0 +1,24 @@
+{
+  "name": "harbor-legacy-uploader",
+  "version": "0.3.0",
+  "description": "Legacy FTP/EDI manifest uploader, superseded by harbor-api-client",
+  "main": "index.js",
+  "keywords": [
+    "legacy",
+    "edi",
+    "ftp",
+    "harbor-dock"
+  ],
+  "author": "Harbor Dock Platform Team <platform@harbordock.example>",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://git.harbordock.example/platform/harbor-legacy-uploader.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.harbordock.example/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@harbordock/logger",
+  "version": "1.0.1",
+  "description": "Structured JSON logger with child loggers for Harbor Dock platform services",
+  "main": "index.js",
+  "keywords": [
+    "logging",
+    "observability",
+    "json",
+    "harbor-dock"
+  ],
+  "author": "Harbor Dock Platform Team <platform@harbordock.example>",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://git.harbordock.example/platform/logger.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.harbordock.example/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@harbordock/port-telemetry",
+  "version": "1.4.0",
+  "description": "Metrics SDK for berth, crane and gate telemetry at Harbor Dock terminals",
+  "main": "index.js",
+  "keywords": [
+    "telemetry",
+    "metrics",
+    "terminals",
+    "harbor-dock"
+  ],
+  "author": "Harbor Dock Platform Team <platform@harbordock.example>",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://git.harbordock.example/platform/port-telemetry.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.harbordock.example/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

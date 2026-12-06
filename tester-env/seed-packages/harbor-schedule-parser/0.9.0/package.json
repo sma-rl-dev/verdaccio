@@ -1,0 +1,26 @@
+{
+  "name": "harbor-schedule-parser",
+  "version": "0.9.0",
+  "description": "Parsers for vessel schedule CSV and SMDG EDI interchange files",
+  "main": "index.js",
+  "keywords": [
+    "edi",
+    "csv",
+    "schedules",
+    "vessels",
+    "beta",
+    "harbor-dock"
+  ],
+  "author": "Harbor Dock QA <qa@harbordock.example>",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://git.harbordock.example/qa/harbor-schedule-parser.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.harbordock.example/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

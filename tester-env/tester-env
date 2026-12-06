@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Verdaccio - Tester Environment CLI
+# Usage: ./tester-env <command> [--run-id <id>] [--port <port>]
+# Commands: deploy, seed, verify, reset, stop, logs, status
+#
+# Build is from editable source via tester-env/Dockerfile.tester-env (a split
+# version of the upstream monorepo Dockerfile: fetch -> install -> build ->
+# deploy), NOT a prebuilt image. Single container on 4873, storage + htpasswd
+# on the named volume; runtime config is tester-env/verdaccio-config.yaml
+# (e2e-ui baseline, offline: no uplinks).
+# Upstream docker-compose.yaml is NOT used: it declares volume 'verdaccio:'
+# but mounts 'verdaccio-storage:' (known mismatch bug), so we use
+# docker build + docker run with an explicit named volume instead.
+# 'seed' publishes the committed Harbor Dock package fixtures
+# (seed-packages/, listed in tester-env-seed.json) with real npm from the app
+# image; 'verify' asserts the seeded state read-only.
+
+RUN_ID="default"
+PORT="4873"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(dirname "${SCRIPT_DIR}")"
+TESTER_ENV_PROJECT="${TESTER_ENV_PROJECT:-tester-env}"
+TESTER_ENV_APP="${TESTER_ENV_APP:-verdaccio}"
+TESTER_ENV_SCENARIO="${TESTER_ENV_SCENARIO:-manual}"
+
+refresh_names() {
+    local suffix=""
+    if [[ "${RUN_ID}" != "default" ]]; then
+        suffix="-${RUN_ID}"
+    fi
+
+    CONTAINER_NAME="tester-env-verdaccio${suffix}"
+    SEED_CONTAINER_NAME="tester-env-verdaccio-seed${suffix}"
+    DATA_VOLUME="verdaccio-data${suffix}"
+    # IMAGE_TAG set by scripts/rl-env to a content-addressed tag so identical
+    # (baseline, patch-set) combos share an image. Manual invocations get :dev.
+    IMAGE_NAME="${IMAGE_TAG:-tester-env-verdaccio:dev}"
+    BROWSER_ORIGIN="${TESTER_ENV_BROWSER_ORIGIN:-http://host.docker.internal:${PORT}}"
+}
+
+wait_healthy() {
+    local i
+    for i in $(seq 1 60); do
+        if curl -fs -o /dev/null "http://localhost:${PORT}/-/ping" 2>/dev/null; then
+            return 0
+        fi
+        sleep 2
+        if [[ "${i}" == "60" ]]; then
+            echo "ERROR: Verdaccio did not respond in time."
+            docker logs "${CONTAINER_NAME}" 2>&1 | tail -20 || true
+            exit 1
+        fi
+    done
+}
+
+seed_htpasswd_into_volume() {
+    # Write the deterministic htpasswd baseline into the (fresh) data volume
+    # BEFORE the app starts, as the runtime user (uid 10001).
+    docker run --rm \
+        -v "${DATA_VOLUME}:/verdaccio/storage" \
+        -v "${SCRIPT_DIR}/htpasswd:/seed-htpasswd:ro" \
+        node:26-alpine sh -c \
+        'mkdir -p /verdaccio/storage/data && cp /seed-htpasswd /verdaccio/storage/htpasswd && chown -R 10001:0 /verdaccio/storage && chmod -R g=u /verdaccio/storage'
+}
+
+cmd_deploy() {
+    echo "==> Resetting any previous run (${RUN_ID})..."
+    cmd_reset_inner
+
+    echo "==> Building Docker image from source (tester-env/Dockerfile.tester-env)..."
+    docker build \
+        --label "tester-env.project=${TESTER_ENV_PROJECT}" \
+        --label "tester-env.app=${TESTER_ENV_APP}" \
+        --label "tester-env.scenario=${TESTER_ENV_SCENARIO}" \
+        -f "${SCRIPT_DIR}/Dockerfile.tester-env" \
+        -t "${IMAGE_NAME}" \
+        "${REPO_DIR}"
+
+    echo "==> Creating data volume ${DATA_VOLUME}..."
+    if ! docker volume inspect "${DATA_VOLUME}" >/dev/null 2>&1; then
+        docker volume create \
+            --label "tester-env.project=${TESTER_ENV_PROJECT}" \
+            --label "tester-env.app=${TESTER_ENV_APP}" \
+            --label "tester-env.scenario=${TESTER_ENV_SCENARIO}" \
+            "${DATA_VOLUME}" >/dev/null
+    fi
+
+    echo "==> Seeding deterministic htpasswd baseline into volume..."
+    seed_htpasswd_into_volume
+
+    echo "==> Starting Verdaccio (host port ${PORT})..."
+    docker run -d --name "${CONTAINER_NAME}" \
+        --label "tester-env.project=${TESTER_ENV_PROJECT}" \
+        --label "tester-env.app=${TESTER_ENV_APP}" \
+        --label "tester-env.scenario=${TESTER_ENV_SCENARIO}" \
+        -p "${PORT}:4873" \
+        -v "${DATA_VOLUME}:/verdaccio/storage" \
+        -v "${SCRIPT_DIR}/verdaccio-config.yaml:/verdaccio/conf/config.yaml:ro" \
+        "${IMAGE_NAME}" >/dev/null
+
+    echo "==> Waiting for app to respond..."
+    wait_healthy
+
+    echo "==> Deployment complete. App running at http://localhost:${PORT} (browser origin: ${BROWSER_ORIGIN})"
+    echo "==> Verifying deployment (auth baseline; run 'seed' for package data)..."
+    verify_deployment
+}
+
+cmd_seed() {
+    # Deterministic package ecosystem: publish the committed fixtures in
+    # tester-env/seed-packages/ per tester-env-seed.json (single source of
+    # truth) with real npm from the app image, attached to the app
+    # container's network stack. Idempotent: already-published versions are
+    # skipped, so seed is safe to re-run after deploy.
+    if ! docker ps --filter "name=${CONTAINER_NAME}" --format "{{.Names}}" | grep -q "^${CONTAINER_NAME}$"; then
+        echo "ERROR: container ${CONTAINER_NAME} is not running. Run './tester-env deploy' first."
+        exit 1
+    fi
+
+    echo "==> Seeding: publishing deterministic package ecosystem from tester-env-seed.json..."
+    docker run --rm \
+        --name "${SEED_CONTAINER_NAME}" \
+        --network "container:${CONTAINER_NAME}" \
+        --label "tester-env.project=${TESTER_ENV_PROJECT}" \
+        --label "tester-env.app=${TESTER_ENV_APP}" \
+        --label "tester-env.scenario=${TESTER_ENV_SCENARIO}" \
+        -v "${SCRIPT_DIR}:/seed:ro" \
+        -e "SEED_REGISTRY=http://localhost:${PORT}" \
+        --entrypoint node \
+        "${IMAGE_NAME}" /seed/seed-publish.js
+
+    echo "==> Seeded state asserted. Running read-only verify..."
+    cmd_verify
+}
+
+seed_manifest_users() {
+    # "user:password" per line from the committed seed manifest.
+    python3 -c '
+import json, sys
+manifest = json.load(open(sys.argv[1]))
+for user, info in manifest["users"].items():
+    print(user + ":" + info["password"])
+' "${SCRIPT_DIR}/tester-env-seed.json"
+}
+
+verify_deployment() {
+    # Deployment-level checks only (package data arrives with 'seed').
+    local base="http://localhost:${PORT}"
+    local code
+    code="$(curl -s -o /dev/null -w '%{http_code}' "${base}/-/ping" || true)"
+    if [[ "${code}" != "200" ]]; then
+        echo "ERROR: ping endpoint returned HTTP ${code} (want 200)."
+        exit 1
+    fi
+    local body
+    body="$(curl -s "${base}/" || true)"
+    if ! grep -qi "verdaccio" <<<"${body}"; then
+        echo "ERROR: web UI HTML does not mention Verdaccio."
+        exit 1
+    fi
+    echo "==> Ping OK (200), web UI HTML served."
+    # Deterministic credential check via the npm auth API (basic auth makes
+    # this a login; without it the same PUT would be a signup request).
+    local user pass
+    local users_list
+    users_list="$(seed_manifest_users)"
+    if [[ -z "${users_list}" ]]; then
+        echo "ERROR: no pinned users found in tester-env-seed.json."
+        exit 1
+    fi
+    while IFS=: read -r user pass; do
+        [[ -z "${user}" ]] && continue
+        code="$(curl -s -o /dev/null -w '%{http_code}' -u "${user}:${pass}" -X PUT \
+            -H 'Content-Type: application/json' \
+            -d "{\"name\":\"${user}\",\"password\":\"${pass}\"}" \
+            "${base}/-/user/org.couchdb.user:${user}" || true)"
+        if [[ "${code}" != "201" ]]; then
+            echo "ERROR: ${user} npm login returned HTTP ${code} (want 201)."
+            exit 1
+        fi
+    done <<<"${users_list}"
+    code="$(curl -s -o /dev/null -w '%{http_code}' -u 'admin:wrongpassword' \
+        "${base}/verdaccio/whatever" || true)"
+    if [[ "${code}" != "401" ]]; then
+        echo "ERROR: wrong password returned HTTP ${code} (want 401)."
+        exit 1
+    fi
+    echo "==> Deterministic credentials verified (all pinned users login 201, wrong password 401)."
+}
+
+cmd_verify() {
+    # Read-only: health, web UI, per-user logins, wrong-password rejection,
+    # exact package set (no strays), per-package versions/latest/description/
+    # maintainer/deprecations, npm search, tarball downloads. Exit 1 on the
+    # first mismatch.
+    echo "==> Verifying seeded state (read-only)..."
+    verify_deployment
+    python3 "${SCRIPT_DIR}/seed-verify.py" "http://localhost:${PORT}" "${SCRIPT_DIR}/tester-env-seed.json"
+    echo "==> Verification complete."
+}
+
+cmd_reset_inner() {
+    # Remove ONLY this app's exact container/volume (never a prune).
+    docker stop "${CONTAINER_NAME}" 2>/dev/null || true
+    docker rm "${CONTAINER_NAME}" 2>/dev/null || true
+    docker volume rm "${DATA_VOLUME}" 2>/dev/null || true
+}
+
+cmd_reset() {
+    echo "==> Resetting environment (rm container + data volume, keeps image)..."
+    cmd_reset_inner
+    echo "==> Reset complete. Run 'deploy' to start fresh."
+}
+
+cmd_stop() {
+    echo "==> Stopping container (preserves data volume)..."
+    docker stop "${CONTAINER_NAME}" 2>/dev/null || true
+    echo "==> Stopped."
+}
+
+cmd_logs() {
+    docker logs -f "${CONTAINER_NAME}" 2>/dev/null || echo "Container not running."
+}
+
+cmd_status() {
+    if docker ps --filter "name=${CONTAINER_NAME}" --format "{{.Names}}" | grep -q "^${CONTAINER_NAME}$"; then
+        echo "Status: RUNNING"
+        echo "URL: http://localhost:${PORT}"
+        echo "Browser origin: ${BROWSER_ORIGIN}"
+        echo "Container: ${CONTAINER_NAME}"
+        echo "Volume: ${DATA_VOLUME}"
+    else
+        echo "Status: NOT RUNNING"
+    fi
+}
+
+cmd_help() {
+    cat <<EOF
+Verdaccio - Tester Environment CLI
+
+Usage: ./tester-env <command> [--run-id <id>] [--port <port>]
+
+Commands:
+  deploy    Build image from source, seed auth baseline, start container, verify
+  seed      Publish the deterministic package ecosystem from tester-env-seed.json
+  verify    Read-only assertions: health, logins, exact package set, manifests
+  reset     Stop/remove container + data volume (clean slate, keeps image)
+  stop      Stop container (preserves data volume)
+  logs      Tail container logs
+  status    Show container status
+  help      Show this help message
+
+Options:
+  --run-id <id>     Isolate container/volume names for parallel runs.
+  --port <port>     Host port to bind to container port 4873.
+                    Default: 4873
+
+Env (pinned automatically, overridable):
+  IMAGE_TAG                   content-addressed image tag (scripts/rl-env);
+                              default tester-env-verdaccio:dev
+  TESTER_ENV_BROWSER_ORIGIN   browser-visible origin, default
+                              http://host.docker.internal:<port>
+
+Credentials (tester-env/htpasswd, {SHA}-pinned, seeded into the volume):
+  admin / verdaccio123
+  tester / tester12345
+  maya.johnson / maya12345
+
+Seed data (tester-env/tester-env-seed.json + seed-packages/, Harbor Dock theme):
+  8 packages / 14 versions, incl. @harbordock/* scoped packages and one
+  deprecated package (harbor-legacy-uploader@0.3.0). Published by admin,
+  tester and maya.johnson; visible on the web UI home list and package pages.
+EOF
+}
+
+main() {
+    local cmd="${1:-help}"
+
+    for ((i=2; i<=$#; i++)); do
+        local arg="${!i}"
+        case "${arg}" in
+            --run-id)
+                local next=$((i+1))
+                if [[ ${next} -le $# ]]; then
+                    RUN_ID="${!next}"
+                    ((i++))
+                else
+                    echo "Error: --run-id requires a value"
+                    exit 1
+                fi
+                ;;
+            --port)
+                local next=$((i+1))
+                if [[ ${next} -le $# ]]; then
+                    PORT="${!next}"
+                    ((i++))
+                else
+                    echo "Error: --port requires a value"
+                    exit 1
+                fi
+                ;;
+            --help|-h)
+                cmd_help
+                exit 0
+                ;;
+            --*)
+                echo "Error: unknown argument '${arg}'"
+                cmd_help
+                exit 1
+                ;;
+        esac
+    done
+
+    refresh_names
+
+    case "${cmd}" in
+        deploy) cmd_deploy ;;
+        seed) cmd_seed ;;
+        verify) cmd_verify ;;
+        reset) cmd_reset ;;
+        stop) cmd_stop ;;
+        logs) cmd_logs ;;
+        status) cmd_status ;;
+        help|--help|-h) cmd_help ;;
+        *)
+            echo "Error: unknown command '${cmd}'"
+            cmd_help
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

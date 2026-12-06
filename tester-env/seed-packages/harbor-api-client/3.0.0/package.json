@@ -1,0 +1,28 @@
+{
+  "name": "harbor-api-client",
+  "version": "3.0.0",
+  "description": "Typed REST client for the Harbor Dock terminal API",
+  "main": "index.js",
+  "keywords": [
+    "api-client",
+    "rest",
+    "http",
+    "harbor-dock"
+  ],
+  "author": "Maya Johnson <maya.johnson@harbordock.example>",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://git.harbordock.example/web/harbor-api-client.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.harbordock.example/"
+  },
+  "dependencies": {
+    "@harbordock/logger": "^1.0.1",
+    "harbor-request-signer": "^1.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

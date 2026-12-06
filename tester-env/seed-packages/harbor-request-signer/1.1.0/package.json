@@ -1,0 +1,25 @@
+{
+  "name": "harbor-request-signer",
+  "version": "1.1.0",
+  "description": "HMAC-SHA256 request signing with canonical query sorting for Harbor Dock APIs",
+  "main": "index.js",
+  "keywords": [
+    "auth",
+    "hmac",
+    "signing",
+    "api",
+    "harbor-dock"
+  ],
+  "author": "Harbor Dock QA <qa@harbordock.example>",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://git.harbordock.example/qa/harbor-request-signer.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.harbordock.example/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

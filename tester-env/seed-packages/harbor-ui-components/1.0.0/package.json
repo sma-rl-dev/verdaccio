@@ -1,0 +1,25 @@
+{
+  "name": "harbor-ui-components",
+  "version": "1.0.0",
+  "description": "React component kit for the Harbor Dock operations dashboard",
+  "main": "index.js",
+  "keywords": [
+    "react",
+    "components",
+    "dashboard",
+    "ui",
+    "harbor-dock"
+  ],
+  "author": "Maya Johnson <maya.johnson@harbordock.example>",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://git.harbordock.example/web/harbor-ui-components.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.harbordock.example/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
